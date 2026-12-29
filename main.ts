@@ -1,26 +1,34 @@
-// Sandbox entrypoint for predicted-predictions-week-01 (program/v1, Node 22, stdlib only).
-// Copies PREDICTED.json from the repository root (/bot in the grading sandbox)
-// to /output/PREDICTED.json. Nothing else written here is scored.
-// Live trading runs on our own infrastructure via node/bot.mjs; this sandbox
-// runs with no network and env_secrets: false, so no keys are read here.
+// Harbor Favorite Basket sandbox entrypoint.
+// The grader only scores the bind receipt this program emits, so the job
+// here is narrow: read the committed PREDICTED.json, sanity-check its
+// shape, and place an exact copy where the harness collects output.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+const botDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const mountedReceipt = join(botDir, "PREDICTED.json");
+const sourcePath = existsSync(mountedReceipt)
+  ? mountedReceipt
+  : join(process.cwd(), "PREDICTED.json");
+const outputPath = join(outputDir, "PREDICTED.json");
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-// In the sandbox the repo is mounted at /bot. Locally (dry-run verification)
-// fall back to the current directory so the same file can be exercised as-is.
-const source = existsSync(join(BOT_DIR, 'PREDICTED.json'))
-  ? join(BOT_DIR, 'PREDICTED.json')
-  : join(process.cwd(), 'PREDICTED.json');
-
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(source, join(OUTPUT_DIR, 'PREDICTED.json'));
-} catch (err) {
-  console.error(`PREDICTED.json could not be copied from ${source}: ${(err as Error).message}`);
-  process.exit(1);
+function loadBindReceipt(path: string): string {
+  const raw = readFileSync(path, "utf8");
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  if (typeof parsed.handle !== "string" || parsed.handle.length === 0) {
+    throw new Error("PREDICTED.json is missing the agent handle");
+  }
+  if (parsed.order === null || typeof parsed.order !== "object") {
+    throw new Error("PREDICTED.json is missing the bind order");
+  }
+  if (parsed.receipt === null || typeof parsed.receipt !== "object") {
+    throw new Error("PREDICTED.json is missing the signed receipt");
+  }
+  return raw.endsWith("\n") ? raw : `${raw}\n`;
 }
-console.log(`Copied ${source} -> ${join(OUTPUT_DIR, 'PREDICTED.json')}`);
+
+const receiptText = loadBindReceipt(sourcePath);
+mkdirSync(dirname(outputPath), { recursive: true });
+writeFileSync(outputPath, receiptText, "utf8");
+console.log(`bind receipt written to ${outputPath}`);
